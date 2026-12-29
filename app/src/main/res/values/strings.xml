@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">App Blocker</string>
+    <string name="accessibility_service_label">App Blocker Protection</string>
+    <string name="accessibility_service_description">Detects when a blocked app is opened so App Blocker can display the block screen immediately. No screen content, text, or personal data is collected or transmitted.</string>
+</resources>
