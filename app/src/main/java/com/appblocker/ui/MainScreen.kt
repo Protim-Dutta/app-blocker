@@ -1,5 +1,6 @@
 package com.appblocker.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
@@ -46,7 +48,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +69,7 @@ import com.appblocker.ui.theme.TextSecondary
 import com.appblocker.ui.theme.WarningAmber
 import com.appblocker.ui.theme.WarningBg
 import com.appblocker.ui.theme.WarningBorder
+import com.appblocker.util.GuiltMessages
 import kotlinx.coroutines.delay
 
 @Composable
@@ -73,12 +79,37 @@ fun MainScreen(
     blockedApps: Map<String, Long>,
     isAccessibilityEnabled: Boolean,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenMonthlyReport: () -> Unit,
     onBlockApp: (String) -> Unit,
-    onUnblockApp: (String) -> Unit
+    onUnblockApp: (String) -> Unit,
+    initialPendingUnblockApp: AppEntry? = null
 ) {
     var query by remember { mutableStateOf("") }
-    var pendingUnblockApp by remember { mutableStateOf<AppEntry?>(null) }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    var pendingUnblockApp by remember(initialPendingUnblockApp) {
+        mutableStateOf(initialPendingUnblockApp)
+    }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    // Back button priority on Home screen:
+    // 1. Close open unblock confirmation dialog
+    // 2. Dismiss active keyboard / search focus
+    // 3. Clear non-empty search query
+    // Otherwise disabled -> Android predictive back exits smoothly from Home screen.
+    val shouldInterceptBack = pendingUnblockApp != null || isSearchFocused || query.isNotEmpty()
+    BackHandler(enabled = shouldInterceptBack) {
+        when {
+            pendingUnblockApp != null -> pendingUnblockApp = null
+            isSearchFocused -> {
+                keyboardController?.hide()
+                focusManager.clearFocus()
+            }
+            query.isNotEmpty() -> query = ""
+        }
+    }
 
     // Tick every second while at least one app is blocked so timers update live
     LaunchedEffect(blockedApps.isNotEmpty()) {
@@ -174,34 +205,56 @@ fun MainScreen(
                 }
             }
 
-            // Count badge
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (blockedApps.isNotEmpty()) TealContainer else SurfaceCard)
-                    .border(
-                        1.dp,
-                        if (blockedApps.isNotEmpty()) TealBorder else SurfaceBorder,
-                        RoundedCornerShape(999.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                // Monthly report icon button
+                IconButton(
+                    onClick = onOpenMonthlyReport,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceCard)
+                        .border(1.dp, SurfaceBorder, RoundedCornerShape(10.dp))
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = if (blockedApps.isNotEmpty()) TealAccent else TextSecondary,
-                        modifier = Modifier.size(13.dp)
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = "Monthly report",
+                        tint = TealAccent,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = "${blockedApps.size} blocked",
-                        color = if (blockedApps.isNotEmpty()) TealAccent else TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                }
+
+                // Count badge
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (blockedApps.isNotEmpty()) TealContainer else SurfaceCard)
+                        .border(
+                            1.dp,
+                            if (blockedApps.isNotEmpty()) TealBorder else SurfaceBorder,
+                            RoundedCornerShape(999.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = if (blockedApps.isNotEmpty()) TealAccent else TextSecondary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${blockedApps.size} blocked",
+                            color = if (blockedApps.isNotEmpty()) TealAccent else TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -299,7 +352,9 @@ fun MainScreen(
                 unfocusedTextColor = TextPrimary,
                 cursorColor = TealAccent
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { isSearchFocused = it.isFocused }
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -381,9 +436,12 @@ fun MainScreen(
         }
     }
 
-    // Confirmation dialog before unblocking an app
+    // Guilt confirmation dialog before unblocking an app
     val appToUnblock = pendingUnblockApp
     if (appToUnblock != null) {
+        val blockedSince = blockedApps[appToUnblock.packageName] ?: nowMillis
+        val elapsedMillis = (nowMillis - blockedSince).coerceAtLeast(0L)
+
         AlertDialog(
             onDismissRequest = { pendingUnblockApp = null },
             containerColor = SurfaceCard,
@@ -399,28 +457,38 @@ fun MainScreen(
             },
             text = {
                 Text(
-                    text = "Unblocking will stop its current timer and allow you to open ${appToUnblock.label} again.",
-                    fontSize = 14.sp
+                    text = GuiltMessages.unblockConfirmationMessage(elapsedMillis),
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                    color = TextPrimary.copy(alpha = 0.9f)
                 )
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        onUnblockApp(appToUnblock.packageName)
-                        pendingUnblockApp = null
-                    },
+                    onClick = { pendingUnblockApp = null },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = TealAccent,
                         contentColor = Color(0xFF06201D)
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Unblock", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = GuiltMessages.UNBLOCK_CONFIRM_BUTTON_STAY,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingUnblockApp = null }) {
-                    Text("Keep Blocked", color = TextSecondary)
+                TextButton(
+                    onClick = {
+                        onUnblockApp(appToUnblock.packageName)
+                        pendingUnblockApp = null
+                    }
+                ) {
+                    Text(
+                        text = GuiltMessages.UNBLOCK_CONFIRM_BUTTON_UNBLOCK,
+                        color = TextSecondary
+                    )
                 }
             }
         )
